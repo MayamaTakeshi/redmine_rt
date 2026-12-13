@@ -140,15 +140,29 @@
       }
 
       if (!isCurrentValueEqual && (isValueModified || hasSelectValueConflict)) {
-        const label = $(`label[for="${id}"]`).text() || id;
+        const label = $(`label[for="${id}"]`).text().replace(/\s\*$/, "") || id;
         const currentValueDisplayText = toDisplayText(elem, currentValue);
         const newValueDisplayText = toDisplayText($newAttribute, newValue);
+        const i18n = window.REDMINE_RT?.i18n || {};
+        const confirmation =
+          i18n.overwriteConfirmation ||
+          "Another change was detected. Are you sure you want to overwrite it with the following?";
+        const format = i18n.overwriteChange || "{label}: {old} → {new}";
+        const changeText = format
+          .split("{label}")
+          .join(label)
+          .split("{old}")
+          .join(currentValueDisplayText)
+          .split("{new}")
+          .join(newValueDisplayText);
 
-        // Confirm overwrite
-        // TODO: Support for i18n
+        const warning =
+          "⚠️" +
+          (i18n.overwriteWarning ||
+            "If you do not overwrite, conflicts may occur when updating the issue.");
+
         allowOverwrite = confirm(
-          "Are you sure you want to overwrite the following?\n\n" +
-            `${label}: ${currentValueDisplayText} -> ${newValueDisplayText}`
+          confirmation + "\n\n" + changeText + "\n\n" + warning,
         );
       }
 

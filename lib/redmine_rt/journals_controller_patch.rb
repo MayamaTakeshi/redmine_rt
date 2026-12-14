@@ -31,7 +31,8 @@ module RedmineRt
           end
         end
 
-        @journal.indice = @journal.indice || @journal.issue.visible_journals_with_index.find{|j| j.id == @journal.id}.indice
+        visible_journal = @journal.issue.visible_journals_with_index.find{|j| j.id == @journal.id}
+        @journal.indice = @journal.indice || visible_journal&.indice
 
         if @journal.private_notes
           if @journal.user != User.current and !User.current.allowed_to?(:view_private_notes, @issue.project) 

@@ -72,80 +72,190 @@
       });
   };
 
-  const updateAllAttributes = (newAllAttributes) => {
+  const toDisplayText = (elem, value) => {
+    if ($(elem).prop("nodeName") !== "SELECT") return String(value);
+
+    // A single select returns a string, a multiple select returns an array
+    const texts = [].concat(value ?? [])
+      .filter((v) => v !== "")
+      .map((v) => $(elem).find(`option[value="${v}"]`).text());
+
+    if (texts.length === 0) return "<empty>";
+    if (texts.length === 1) return texts[0];
+    return `[${texts.join(";")}]`;
+  }
+
+  const updateAttribute = (elem, newAllAttributes) => {
+    const id = $(elem).attr("id");
+    const $newAttribute = $(newAllAttributes).find("#" + id);
+    const newValue = $newAttribute.val();
+    const currentValue = $(elem).val();
+
     let conflict = false;
-    $("#all_attributes")
-      .find("select, input, textarea")
-      .filter((_, e) => $(e).attr("id") !== undefined && $(e).attr("id") !== "")
-      .each((_, e) => {
-        const id = $(e).attr("id");
-        const $newAttribute = $(newAllAttributes).find("#" + id);
-        const newValue = $newAttribute.val();
-        const currentValue = $(e).val();
-        let allowOverwrite = true;
+    let allowOverwrite = true;
+    let updated = false;
+    let hasSelectValueConflict = false;
 
-        if (!(id in savedAllAttributes)) {
-          conflict = true;
-        } else if (newValue === undefined) {
-          // Current form has no attributes
-          conflict = true;
-        } else {
-          if (String(savedAllAttributes[id]) === String(newValue)) return;
-          if (String(savedAllAttributes[id]) !== String(currentValue)) {
-            const label = $("label[for=" + id + "]").text() || id;
-            
-            const currentValueDisplayText = (() => {
-              if ($(e).prop("nodeName") === "SELECT") {
-                if (currentValue.length > 0) {
-                  return $(e).find(`option[value=${currentValue}]`).text();
-                } else {
-                  return "<empty>"
-                }
-              } else {
-                return String(currentValue);
-              }
-            })();
-            const newValueDisplayText = (() => {
-              if ($newAttribute.prop("nodeName") === "SELECT") {
-                if (newValue.length > 0) {
-                  return $(e).find(`option[value=${newValue}]`).text();
-                } else {
-                  return "<empty>"
-                }
-              } else {
-                return String(newValue);
-              }
-            })();
+    if (!(id in savedAllAttributes)) {
+      conflict = true;
+    } else if (newValue === undefined) {
+      // Current form has no attributes
+      conflict = true;
+    } else {
+      const savedValue = savedAllAttributes[id];
+      const isBaseValueEqual = String(savedValue) === String(newValue);
+      const isCurrentValueEqual = String(currentValue) === String(newValue);
+      const isValueModified = String(savedValue) !== String(currentValue);
 
-            if (
-              $(e).prop("nodeName") === "SELECT" &&
-              $newAttribute.prop("nodeName") === "SELECT"
-            ) {
-              // Update select node options
-              $(e).empty().append($newAttribute.children().clone());
-              // Restore current value
-              $(e).val(currentValue);
-            }
-
-            // Confirm overwrite
-            // TODO: Support for i18n
-            allowOverwrite = confirm(
-              "Are you sure you want to overwrite the following?\n\n" +
-                `${label}: ${currentValueDisplayText} -> ${newValueDisplayText}`
-            );
-          }
-
-          if (allowOverwrite) {
-            // update value
-            $(e).val(newValue);
-            savedAllAttributes[id] = newValue;
+      if (isBaseValueEqual) {
+        // Update select options
+        if (
+          $(elem).prop("nodeName") === "SELECT" &&
+          $newAttribute.prop("nodeName") === "SELECT"
+        ) {
+          const currentValues = Array.isArray(currentValue)
+            ? currentValue
+            : currentValue
+            ? [currentValue]
+            : [];
+          if (
+            currentValues.length === 0 ||
+            currentValues.every(
+              (v) => $newAttribute.find(`option[value='${v}']`).length > 0,
+            )
+          ) {
+            // Update select node options
+            $(elem).empty().append($newAttribute.children().clone());
+            // Restore current value
+            $(elem).val(currentValue);
           } else {
-            conflict = true;
+            hasSelectValueConflict = true;
           }
         }
-      });
 
-    return !conflict;
+        if (!hasSelectValueConflict) {
+          savedAllAttributes[id] = newValue;
+          return { conflict: false, updated: false };
+        }
+      }
+
+      if (!isCurrentValueEqual && (isValueModified || hasSelectValueConflict)) {
+        const label = $(`label[for="${id}"]`).text().replace(/\s\*$/, "") || id;
+        const currentValueDisplayText = toDisplayText(elem, currentValue);
+        const newValueDisplayText = toDisplayText($newAttribute, newValue);
+        const i18n = window.REDMINE_RT?.i18n || {};
+        const confirmation =
+          i18n.overwriteConfirmation ||
+          "Another change was detected. Are you sure you want to overwrite it with the following?";
+        const format = i18n.overwriteChange || "{label}: {old} → {new}";
+        const changeText = format
+          .split("{label}")
+          .join(label)
+          .split("{old}")
+          .join(currentValueDisplayText)
+          .split("{new}")
+          .join(newValueDisplayText);
+
+        const warning =
+          "⚠️" +
+          (i18n.overwriteWarning ||
+            "If you do not overwrite, conflicts may occur when updating the issue.");
+
+        allowOverwrite = confirm(
+          confirmation + "\n\n" + changeText + "\n\n" + warning,
+        );
+      }
+
+      if (allowOverwrite) {
+        // Update select options
+        if (
+          $(elem).prop("nodeName") === "SELECT" &&
+          $newAttribute.prop("nodeName") === "SELECT"
+        ) {
+          // Update select node options
+          $(elem).empty().append($newAttribute.children().clone());
+        }
+
+        // update value
+        if (!isCurrentValueEqual) {
+          $(elem).val(newValue);
+          updated = true;
+        }
+        savedAllAttributes[id] = newValue;
+      } else {
+        conflict = true;
+      }
+    }
+
+    return {
+      conflict: conflict,
+      updated: updated
+    };
+  };
+
+  const callChangeHandlerAndWait = (id) => {
+    const elem = document.getElementById(id);
+    if (!elem) return Promise.resolve();
+
+    const onchange = elem.onchange;
+    if (!onchange) return Promise.resolve();
+
+    const updateIssueFromOrg = window.updateIssueFrom;
+    if (typeof updateIssueFromOrg !== "function") return Promise.resolve();
+
+    let request = null;
+
+    window.updateIssueFrom = function (...args) {
+      request = updateIssueFromOrg.apply(this, args);
+      return request;
+    };
+
+    try {
+      onchange.call(elem);
+    } finally {
+      window.updateIssueFrom = updateIssueFromOrg;
+    }
+
+    if (!request) return Promise.resolve();
+
+    return Promise.resolve(request).then(
+      () => undefined,
+      () => undefined,
+    );
+  };
+
+  const updateAllAttributes = async (newAllAttributes) => {
+    // Update elements with onchange="updateIssueFrom" first
+
+    const changeObservedElements = $("#all_attributes")
+      .find("select, input, textarea")
+      .filter(
+        (_, e) =>
+          e.id && e.getAttribute("onchange")?.includes("updateIssueFrom"),
+      );
+    for (const elem of changeObservedElements) {
+      if (elem) {
+        const result = updateAttribute(elem, newAllAttributes);
+        if (result.conflict) return false;
+
+        // Call change handler if the attribute was updated
+        if (result.updated) await callChangeHandlerAndWait(elem.id);
+      }
+    }
+
+    // Update remaining elements in #all_attributes
+    const remainingElements = $("#all_attributes")
+      .find("select, input, textarea")
+      .filter(
+        (_, e) =>
+          e.id && !e.getAttribute("onchange")?.includes("updateIssueFrom"),
+      );
+    for (const elem of remainingElements) {
+      const result = updateAttribute(elem, newAllAttributes);
+      if (result.conflict) return false;
+    }
+
+    return true;
   };
 
   $(window).on('load', function() {
@@ -364,12 +474,12 @@
             crossDomain: true,
             })
             .then(res => res.text())
-            .then(data => {
+            .then(async data => {
               //$("form#issue-form").replaceWith($("form#issue-form", data));
               //$("#all_attributes").replaceWith($("#all_attributes", data));
               $("div.issue.details").replaceWith($("div.issue.details", data));
               if (!outdated) {
-                if(updateAllAttributes($("#all_attributes", data))) {
+                if(await updateAllAttributes($("#all_attributes", data))) {
                   // Update issue_lock_version
                   $("#issue_lock_version").val($("#issue_lock_version", data).val());
                 } else {

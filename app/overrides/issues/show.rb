@@ -3,7 +3,8 @@ module Issues::Show
 Deface::Override.new(:virtual_path => 'issues/show',
                      :name => "force history always",
                      :replace => "#history") do
-"""<div id='history' data-comment_sorting='<%= User.current.wants_comments_in_reverse_order? ? 'desc' : 'asc' %>'>
+%q{
+<div id='history' data-comment_sorting='<%= User.current.wants_comments_in_reverse_order? ? 'desc' : 'asc' %>'>
 <%= render_tabs issue_history_tabs_for_redmine_rt, issue_history_default_tab %>
 </div>
 
@@ -11,15 +12,22 @@ Deface::Override.new(:virtual_path => 'issues/show',
 
 <div id='message-container' class='message-container'></div>
 
-<%= javascript_tag do %> REDMINE_RT = {}; <% end %>
-
-"""
+<%= javascript_tag do %>
+  REDMINE_RT = {
+    i18n: {
+      overwriteConfirmation: '<%= j l(:"redmine_rt.text_issue_attribute_overwrite_confirmation") %>',
+      overwriteChange: '<%= j l(:"redmine_rt.text_issue_attribute_overwrite_change", label: "{label}", old: "{old}", new: "{new}") %>',
+      overwriteWarning: '<%= j l(:"redmine_rt.text_issue_attribute_overwrite_warning") %>'
+    }
+  };
+<% end %>
+}
 end
 
 Deface::Override.new(:virtual_path => 'issues/show',
                      :name => "add quick notes",
                      :insert_before => "#history") do
-"""
+%q{
 <% if @issue.notes_addable? %>
 <div id='quick_notes'>
 <fieldset><legend><%= l(:field_notes) %></legend>
@@ -57,8 +65,7 @@ Deface::Override.new(:virtual_path => 'issues/show',
   <%= javascript_include_tag('channels/issue_channel.js', :plugin => 'redmine_rt') %>
 
 <% end %>
-
-"""
+}
 end
 
 end

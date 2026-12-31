@@ -31,7 +31,8 @@ module RedmineRt
           end
         end
 
-        @journal.indice = @journal.indice || @journal.issue.visible_journals_with_index.find{|j| j.id == @journal.id}.indice
+        visible_journal = @journal.issue.visible_journals_with_index.find{|j| j.id == @journal.id}
+        @journal.indice = @journal.indice || visible_journal&.indice
 
         if @journal.private_notes
           if @journal.user != User.current and !User.current.allowed_to?(:view_private_notes, @issue.project) 
@@ -45,11 +46,16 @@ module RedmineRt
         respond_to do |format|
           format.html {
             headers["X-issue-lock-version"] = @issue.lock_version.to_s
-      
-            if Rails::VERSION::MAJOR >= 5
-              render :action => 'show', :layout => false, locals: { journal: @journal, issue: @issue, reply_links: @reply_links}
+
+            if visible_journal
+              if Rails::VERSION::MAJOR >= 5
+                render :action => 'show', :layout => false, locals: { journal: @journal, issue: @issue, reply_links: @reply_links}
+              else
+                render :action => 'show_old', :layout => false, locals: { journal: @journal, issue: @issue, reply_links: @reply_links}
+              end
             else
-              render :action => 'show_old', :layout => false, locals: { journal: @journal, issue: @issue, reply_links: @reply_links}
+              # Nothing to display (e.g. the note has been cleared)
+              head :no_content
             end
           }
           format.api { render plain: {journal: @journal, details: @journal.details}.to_json }
